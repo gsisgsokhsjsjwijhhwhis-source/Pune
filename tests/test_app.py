@@ -18,6 +18,10 @@ from device_registry.app import (  # noqa: E402
     Device,
     is_valid_imei,
     safe_return_url,
+    make_login_attempt_key,
+    record_failed_attempt,
+    is_ip_rate_limited,
+    reset_attempts,
 )
 
 app.config.update(TESTING=True)
@@ -228,6 +232,25 @@ class DeviceRegistryTests(unittest.TestCase):
         with app.app_context():
             self.assertIsNotNone(db.session.get(Device, self.device_id))
 
+
+
+    def test_admin_lockout_is_database_backed_and_scoped_to_identity(self):
+        with app.app_context():
+            first_key = make_login_attempt_key("192.0.2.10", "admin")
+            other_user_key = make_login_attempt_key("192.0.2.10", "other-admin")
+            other_ip_key = make_login_attempt_key("192.0.2.11", "admin")
+            self.assertNotEqual(first_key, "192.0.2.10")
+
+            for _ in range(5):
+                record_failed_attempt(first_key)
+
+            db.session.remove()  # Simulate a fresh request / worker process.
+            self.assertTrue(is_ip_rate_limited(first_key)[0])
+            self.assertFalse(is_ip_rate_limited(other_user_key)[0])
+            self.assertFalse(is_ip_rate_limited(other_ip_key)[0])
+
+            reset_attempts(first_key)
+            self.assertFalse(is_ip_rate_limited(first_key)[0])
 
 
 if __name__ == "__main__":
