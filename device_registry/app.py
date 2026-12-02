@@ -257,12 +257,12 @@ def handle_database_operational_error(error):
 # ==========================================
 # 3. RATE LIMITING & INPUT SANITIZATION
 # ==========================================
-def make_login_attempt_key(ip, username):
-    """Return a stable, non-reversible key for one IP/administrator pair."""
+def make_login_attempt_key(ip):
+    """Return a stable, non-reversible per-source key without storing the IP."""
     secret = app.secret_key
     if isinstance(secret, str):
         secret = secret.encode("utf-8")
-    identity = f"{ip or 'unknown'}\\0{(username or '').strip().lower()}".encode("utf-8")
+    identity = f"admin-login\\0{ip or 'unknown'}".encode("utf-8")
     return hmac.new(secret, identity, hashlib.sha256).hexdigest()
 
 
@@ -524,7 +524,7 @@ def admin_login():
     # Do not trust a caller-supplied X-Forwarded-For value for authentication controls.
     client_ip = request.remote_addr or "unknown"
     username = sanitize_text(request.form.get('admin_username', '').strip().lower())
-    login_key = make_login_attempt_key(client_ip, username)
+    login_key = make_login_attempt_key(client_ip)
     is_blocked, remaining_sec = is_ip_rate_limited(login_key)
     if is_blocked:
         flash(f"SECURITY LOCKOUT: Too many attempts. Retry in {remaining_sec} seconds.", "danger")
