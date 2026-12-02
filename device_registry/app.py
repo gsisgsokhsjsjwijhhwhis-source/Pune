@@ -2,6 +2,7 @@ import os
 import re
 import time
 import hmac
+import hashlib
 import secrets
 from urllib.parse import urlsplit
 from datetime import timedelta
@@ -537,14 +538,14 @@ def admin_login():
         is_pass_match = admin_data and check_password_hash(admin_data.password_hash, password)
 
         if is_user_match and is_pass_match:
-            reset_attempts(client_ip)
+            reset_attempts(login_key)
             session.clear()
             session['admin_authenticated'] = True
             session.permanent = True
             flash("Administrator sign-in successful.", "success")
             return redirect(url_for('admin_panel'))
         else:
-            record_failed_attempt(client_ip)
+            record_failed_attempt(login_key)
             flash("Access Denied: Invalid credentials or authorization signature.", "danger")
 
     return render_template('admin_login.html')
