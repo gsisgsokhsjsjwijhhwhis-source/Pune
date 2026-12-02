@@ -236,17 +236,17 @@ class DeviceRegistryTests(unittest.TestCase):
 
     def test_admin_lockout_is_database_backed_and_scoped_to_identity(self):
         with app.app_context():
-            first_key = make_login_attempt_key("192.0.2.10", "admin")
-            other_user_key = make_login_attempt_key("192.0.2.10", "other-admin")
-            other_ip_key = make_login_attempt_key("192.0.2.11", "admin")
+            first_key = make_login_attempt_key("192.0.2.10")
+            same_ip_key = make_login_attempt_key("192.0.2.10")
+            other_ip_key = make_login_attempt_key("192.0.2.11")
             self.assertNotEqual(first_key, "192.0.2.10")
+            self.assertEqual(first_key, same_ip_key)
 
             for _ in range(5):
                 record_failed_attempt(first_key)
 
             db.session.remove()  # Simulate a fresh request / worker process.
-            self.assertTrue(is_ip_rate_limited(first_key)[0])
-            self.assertFalse(is_ip_rate_limited(other_user_key)[0])
+            self.assertTrue(is_ip_rate_limited(same_ip_key)[0])
             self.assertFalse(is_ip_rate_limited(other_ip_key)[0])
 
             reset_attempts(first_key)
