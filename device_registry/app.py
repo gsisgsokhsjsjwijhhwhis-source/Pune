@@ -2,6 +2,7 @@ import os
 import re
 import time
 import hmac
+import hashlib
 import secrets
 from urllib.parse import urlsplit
 from datetime import timedelta
@@ -19,7 +20,11 @@ app = Flask(__name__)
 # ==========================================
 is_production = bool(os.environ.get('RENDER'))
 
-app.secret_key = os.environ.get('SECRET_KEY') or os.urandom(32).hex()
+configured_secret_key = os.environ.get('SECRET_KEY')
+if is_production and not configured_secret_key:
+    raise RuntimeError("SECRET_KEY must be configured in Render; an ephemeral production key is disabled.")
+
+app.secret_key = configured_secret_key or os.urandom(32).hex()
 
 # Production data must live in the server-side PostgreSQL database.
 # SQLite is allowed only for local development, never as a production fallback.
@@ -112,6 +117,15 @@ class Device(db.Model):
     model = db.Column(db.String(50), nullable=False)
     status = db.Column(db.String(20), default='NOT_FOR_SALE', nullable=False)
     user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+
+
+class LoginAttempt(db.Model):
+    """Persistent admin-login throttle state; IP and username are HMACed, not stored."""
+    login_key = db.Column(db.String(64), primary_key=True)
+    failed_attempts = db.Column(db.Integer, nullable=False, default=0)
+    window_started_at = db.Column(db.Float, nullable=False)
+    locked_until = db.Column(db.Float, nullable=False, default=0.0)
+    last_attempt_at = db.Column(db.Float, nullable=False)
 
 # Database initialization is retried after transient connection failures.
 # Do not make Gunicorn exit just because the database is temporarily unavailable.
@@ -243,28 +257,79 @@ def handle_database_operational_error(error):
 # ==========================================
 # 3. RATE LIMITING & INPUT SANITIZATION
 # ==========================================
-FAILED_LOGIN_LOG = {}
+def make_login_attempt_key(ip):
+    """Return a stable, non-reversible per-source key without storing the IP."""
+    secret = app.secret_key
+    if isinstance(secret, str):
+        secret = secret.encode("utf-8")
+    identity = f"admin-login\\0{ip or 'unknown'}".encode("utf-8")
+    return hmac.new(secret, identity, hashlib.sha256).hexdigest()
 
-def is_ip_rate_limited(ip):
-    record = FAILED_LOGIN_LOG.get(ip)
+
+def is_ip_rate_limited(login_key):
+    record = db.session.get(LoginAttempt, login_key)
     if not record:
         return False, 0
-    if time.time() < record.get('locked_until', 0):
-        remaining_secs = int(record['locked_until'] - time.time())
-        return True, remaining_secs
+
+    now = time.time()
+    if record.locked_until > now:
+        return True, max(1, int(record.locked_until - now))
+
+    # Expired lockouts and stale windows start afresh.
+    if (record.locked_until and record.locked_until <= now) or now - record.window_started_at >= 900:
+        record.failed_attempts = 0
+        record.window_started_at = now
+        record.locked_until = 0.0
+        record.last_attempt_at = now
+        db.session.commit()
+
     return False, 0
 
-def record_failed_attempt(ip):
-    now = time.time()
-    if ip not in FAILED_LOGIN_LOG:
-        FAILED_LOGIN_LOG[ip] = {'attempts': 1, 'locked_until': 0}
-    else:
-        FAILED_LOGIN_LOG[ip]['attempts'] += 1
-        if FAILED_LOGIN_LOG[ip]['attempts'] >= 5:
-            FAILED_LOGIN_LOG[ip]['locked_until'] = now + 300  # 5-minute lockout
 
-def reset_attempts(ip):
-    FAILED_LOGIN_LOG.pop(ip, None)
+def record_failed_attempt(login_key):
+    now = time.time()
+
+    def increment(record):
+        if (now - record.window_started_at >= 900) or (record.locked_until and record.locked_until <= now):
+            record.failed_attempts = 0
+            record.window_started_at = now
+            record.locked_until = 0.0
+        record.failed_attempts += 1
+        record.last_attempt_at = now
+        if record.failed_attempts >= 5:
+            record.locked_until = now + 300  # 5-minute lockout
+
+    try:
+        record = LoginAttempt.query.filter_by(login_key=login_key).with_for_update().first()
+        if record is None:
+            record = LoginAttempt(
+                login_key=login_key,
+                failed_attempts=0,
+                window_started_at=now,
+                locked_until=0.0,
+                last_attempt_at=now,
+            )
+            db.session.add(record)
+
+        increment(record)
+        # Keep the throttle table bounded without retaining raw IP addresses.
+        LoginAttempt.query.filter(LoginAttempt.last_attempt_at < now - 86400).delete(
+            synchronize_session=False
+        )
+        db.session.commit()
+    except IntegrityError:
+        # Handle two first-time failures for the same login identity racing.
+        db.session.rollback()
+        record = LoginAttempt.query.filter_by(login_key=login_key).with_for_update().first()
+        if record is None:
+            raise
+        increment(record)
+        db.session.commit()
+
+
+def reset_attempts(login_key):
+    LoginAttempt.query.filter_by(login_key=login_key).delete(synchronize_session=False)
+    db.session.commit()
 
 def get_current_user():
     uid = session.get('user_id')
@@ -385,6 +450,7 @@ def google_callback():
         profile_completed = user.is_profile_completed
         session.clear()  # Rotate the session contents after authentication.
         session['user_id'] = user_id
+        session.permanent = True
 
         if not profile_completed:
             flash("Sign-in successful. Please complete your profile.", "info")
@@ -457,13 +523,14 @@ def admin_login():
 
     # Do not trust a caller-supplied X-Forwarded-For value for authentication controls.
     client_ip = request.remote_addr or "unknown"
-    is_blocked, remaining_sec = is_ip_rate_limited(client_ip)
+    username = sanitize_text(request.form.get('admin_username', '').strip().lower())
+    login_key = make_login_attempt_key(client_ip)
+    is_blocked, remaining_sec = is_ip_rate_limited(login_key)
     if is_blocked:
         flash(f"SECURITY LOCKOUT: Too many attempts. Retry in {remaining_sec} seconds.", "danger")
         return render_template('admin_login.html')
 
     if request.method == 'POST':
-        username = sanitize_text(request.form.get('admin_username', '').strip().lower())
         password = request.form.get('admin_password', '')
 
         admin_data = AdminSetting.query.first()
@@ -471,14 +538,14 @@ def admin_login():
         is_pass_match = admin_data and check_password_hash(admin_data.password_hash, password)
 
         if is_user_match and is_pass_match:
-            reset_attempts(client_ip)
+            reset_attempts(login_key)
             session.clear()
             session['admin_authenticated'] = True
             session.permanent = True
             flash("Administrator sign-in successful.", "success")
             return redirect(url_for('admin_panel'))
         else:
-            record_failed_attempt(client_ip)
+            record_failed_attempt(login_key)
             flash("Access Denied: Invalid credentials or authorization signature.", "danger")
 
     return render_template('admin_login.html')
@@ -634,6 +701,11 @@ def apply_security_headers(response):
     response.headers['X-Content-Type-Options'] = 'nosniff'
     response.headers['Referrer-Policy'] = 'strict-origin-when-cross-origin'
     response.headers['Permissions-Policy'] = 'geolocation=(), camera=(), microphone=()'
+    response.headers['X-Permitted-Cross-Domain-Policies'] = 'none'
+    if is_production:
+        response.headers['Strict-Transport-Security'] = 'max-age=31536000'
+    if request.endpoint not in {'static', 'healthz'}:
+        response.headers['Cache-Control'] = 'no-store'
     return response
 
 if __name__ == '__main__':
