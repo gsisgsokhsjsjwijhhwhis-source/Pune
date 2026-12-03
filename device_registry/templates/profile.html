@@ -10,7 +10,7 @@
             </div>
             
             <p class="text-secondary small mb-4">
-                Telemetry captured from Google Auth. An active emergency contact number is required to display on public beacons if your device is reported lost or stolen.
+                Your Google email is the verified account identity and cannot be edited here. Your emergency contact number is kept for account administration and is not shown in public IMEI search results.
             </p>
 
             <form method="POST" action="/profile">
@@ -22,7 +22,8 @@
 
                 <div class="mb-3">
                     <label class="form-label small text-info fw-bold mono-cell">&gt; COMMS_EMAIL</label>
-                    <input type="email" name="email" class="form-control input-dark" value="{{ user.email }}" required>
+                    <input type="email" name="email" class="form-control input-dark" value="{{ user.email }}" readonly>
+                    <small class="text-secondary d-block mt-1">Verified Google account email. Contact details are not displayed to public IMEI searches.</small>
                 </div>
 
                 <div class="mb-4">
@@ -30,7 +31,7 @@
                     <input type="tel" name="phone" class="form-control form-control-lg input-dark" 
                            placeholder="10-digit mobile number" value="{{ user.phone or '' }}" required autofocus>
                     <small class="text-secondary d-block mt-1">
-                        // Displayed directly to anyone verifying hardware flagged as LOST/STOLEN.
+                        // Visible only to authenticated administrators; hidden from public lookup results.
                     </small>
                 </div>
 
