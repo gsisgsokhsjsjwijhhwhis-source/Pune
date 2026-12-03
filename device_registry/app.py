@@ -353,7 +353,7 @@ def is_valid_imei(value):
     This is format validation only. It does not establish that an IMEI is
     genuine, allocated, unblocked, or safe to purchase.
     """
-    return isinstance(value, str) and re.fullmatch(r"\d{15}", value) is not None
+    return isinstance(value, str) and re.fullmatch(r"[0-9]{15}", value) is not None
 
 
 def safe_return_url():
