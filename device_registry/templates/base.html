@@ -245,6 +245,22 @@
             color: #ffffff;
             border-color: rgba(255, 255, 255, 0.25);
         }
+
+        /* White delete button with red text, matching the existing dark UI. */
+        .btn-delete-device {
+            background-color: #ffffff !important;
+            color: #dc3545 !important;
+            border: 1px solid #dc3545 !important;
+            font-weight: 600;
+        }
+
+        .btn-delete-device:hover,
+        .btn-delete-device:focus-visible {
+            background-color: #ffffff !important;
+            color: #b02a37 !important;
+            border-color: #b02a37 !important;
+            box-shadow: 0 0 0 0.15rem rgba(220, 53, 69, 0.12);
+        }
     </style>
     {% block extra_head %}{% endblock %}
 </head>

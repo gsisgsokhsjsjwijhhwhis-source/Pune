@@ -78,11 +78,13 @@ class DeviceRegistryTests(unittest.TestCase):
         with self.client.session_transaction() as session:
             session["user_id"] = user_id
 
-    def test_imei_luhn_validation(self):
+    def test_imei_accepts_any_exactly_15_numeric_digits(self):
         self.assertTrue(is_valid_imei("490154203237518"))
-        self.assertFalse(is_valid_imei("490154203237519"))
-        self.assertFalse(is_valid_imei("49015420323751"))
-        self.assertFalse(is_valid_imei("49015420323751x"))
+        self.assertTrue(is_valid_imei("123456789012345"))  # no Luhn requirement in prototype
+        self.assertFalse(is_valid_imei("12345678901234"))
+        self.assertFalse(is_valid_imei("123456789012345x"))
+        self.assertFalse(is_valid_imei("12345 6789012345"))
+        self.assertFalse(is_valid_imei("１２３４５６７８９０１２３４５"))
 
     def test_health_endpoint_checks_database(self):
         response = self.client.get("/healthz")
@@ -113,7 +115,7 @@ class DeviceRegistryTests(unittest.TestCase):
                 "_csrf_token": token,
                 "brand": "Example",
                 "model": "Invalid IMEI",
-                "imei": "123456789012345",
+                "imei": "12345678901234",
                 "status": "NOT_FOR_SALE",
             },
         )
@@ -141,7 +143,7 @@ class DeviceRegistryTests(unittest.TestCase):
             f"/update-status/{self.device_id}",
             data={"_csrf_token": token, "status": "FOR_SALE"},
         )
-        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.status_code, 403)
         with app.app_context():
             device = db.session.get(Device, self.device_id)
             self.assertEqual(device.status, "NOT_FOR_SALE")
@@ -158,7 +160,8 @@ class DeviceRegistryTests(unittest.TestCase):
         self.sign_in_as(self.owner_id)
         page = self.client.get("/")
         self.assertEqual(page.status_code, 200)
-        self.assertIn(b"Delete complaint", page.data)
+        self.assertIn(b">Delete</button>", page.data)
+        self.assertIn(b"btn-delete-device", page.data)
         token = self.token(page)
 
         with app.app_context():
@@ -200,7 +203,8 @@ class DeviceRegistryTests(unittest.TestCase):
 
         page = self.client.get("/admin")
         self.assertEqual(page.status_code, 200)
-        self.assertIn(b"Delete complaint", page.data)
+        self.assertIn(b">Delete</button>", page.data)
+        self.assertIn(b"btn-delete-device", page.data)
         token = self.token(page)
 
         with app.app_context():
@@ -233,6 +237,49 @@ class DeviceRegistryTests(unittest.TestCase):
             self.assertIsNotNone(db.session.get(Device, self.device_id))
 
 
+
+
+    def test_public_imei_lookup_does_not_expose_owner_contact_details(self):
+        response = self.client.get("/?search_imei=490154203237518")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"SafeDevice community registry", response.data)
+        self.assertNotIn(b"Registry Owner", response.data)
+        self.assertNotIn(b"owner@example.test", response.data)
+        self.assertNotIn(b"+911234567890", response.data)
+
+    def test_search_does_not_strip_invalid_characters_into_a_valid_imei(self):
+        response = self.client.get("/?search_imei=490154203237518x")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"exactly 15 numeric digits", response.data)
+        self.assertNotIn(b"Reported Lost / Stolen", response.data)
+
+    def test_profile_rejects_unverified_email_change(self):
+        self.sign_in_as(self.owner_id)
+        page = self.client.get("/profile")
+        token = self.token(page)
+        response = self.client.post(
+            "/profile",
+            data={
+                "_csrf_token": token,
+                "full_name": "Registry Owner",
+                "email": "different@example.test",
+                "phone": "+911234567890",
+            },
+        )
+        self.assertEqual(response.status_code, 400)
+        with app.app_context():
+            owner = db.session.get(User, self.owner_id)
+            self.assertEqual(owner.email, "owner@example.test")
+
+    def test_admin_dashboard_uses_human_readable_live_counts(self):
+        with self.client.session_transaction() as session:
+            session["admin_authenticated"] = True
+        response = self.client.get("/admin")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"REGISTERED EMAIL ACCOUNTS", response.data)
+        self.assertIn(b"STOLEN / LOST PHONE REPORTS", response.data)
+        self.assertIn(b"NON-STOLEN PHONE REPORTS", response.data)
+        self.assertIn(b"LOCKED / NOT FOR SALE", response.data)
 
     def test_admin_lockout_is_database_backed_and_scoped_to_identity(self):
         with app.app_context():

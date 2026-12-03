@@ -375,30 +375,30 @@
             {% endif %}
         {% endwith %}
 
-        <!-- METRIC CARDS -->
+        <!-- DASHBOARD COUNTS -->
         <div class="row g-3 mb-4">
             <div class="col-6 col-md-3">
                 <div class="metric-card cyan">
-                    <div class="metric-label">OPERATORS</div>
+                    <div class="metric-label">REGISTERED EMAIL ACCOUNTS</div>
                     <div class="metric-val text-white">{{ users|length }}</div>
                 </div>
             </div>
             <div class="col-6 col-md-3">
-                <div class="metric-card emerald">
-                    <div class="metric-label">HARDWARE_ENROLLED</div>
-                    <div class="metric-val" style="color: var(--matrix-green);">{{ devices|length }}</div>
-                </div>
-            </div>
-            <div class="col-6 col-md-3">
                 <div class="metric-card crimson">
-                    <div class="metric-label">FLAGGED_STOLEN</div>
+                    <div class="metric-label">STOLEN / LOST PHONE REPORTS</div>
                     <div class="metric-val" style="color: #ff6677;">{{ stolen_count }}</div>
                 </div>
             </div>
             <div class="col-6 col-md-3">
+                <div class="metric-card emerald">
+                    <div class="metric-label">NON-STOLEN PHONE REPORTS</div>
+                    <div class="metric-val" style="color: var(--matrix-green);">{{ non_stolen_count }}</div>
+                </div>
+            </div>
+            <div class="col-6 col-md-3">
                 <div class="metric-card amber">
-                    <div class="metric-label">AUTHORIZED_FOR_SALE</div>
-                    <div class="metric-val text-warning">{{ sale_count }}</div>
+                    <div class="metric-label">LOCKED / NOT FOR SALE</div>
+                    <div class="metric-val text-warning">{{ locked_count }}</div>
                 </div>
             </div>
         </div>
@@ -407,7 +407,7 @@
         <div class="ops-card mb-4">
             <div class="d-flex justify-content-between align-items-center mb-3">
                 <h5 class="fw-bold text-white mb-0">
-                    <i class="bi bi-people-fill text-info me-2"></i>Registered Operators
+                    <i class="bi bi-people-fill text-info me-2"></i>Registered Users
                 </h5>
                 <span class="badge border border-secondary text-secondary rounded-pill px-3">{{ users|length }} Entries</span>
             </div>
@@ -415,12 +415,12 @@
                 <table class="table table-telemetry align-middle mb-0">
                     <thead>
                         <tr>
-                            <th>UID</th>
-                            <th>Alias</th>
-                            <th>Email</th>
-                            <th>Emergency Phone</th>
-                            <th>Auth Status</th>
-                            <th>Nodes</th>
+                            <th>User ID</th>
+                            <th>Name</th>
+                            <th>Email Address</th>
+                            <th>Phone Number</th>
+                            <th>Profile Status</th>
+                            <th>Registered Phones</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -449,7 +449,7 @@
         <div class="ops-card">
             <div class="d-flex justify-content-between align-items-center mb-3">
                 <h5 class="fw-bold text-white mb-0">
-                    <i class="bi bi-motherboard-fill text-success me-2"></i>Hardware Registry Cluster
+                    <i class="bi bi-motherboard-fill text-success me-2"></i>Registered Phone Records
                 </h5>
                 <span class="badge border border-secondary text-secondary rounded-pill px-3">{{ devices|length }} Units</span>
             </div>
@@ -459,8 +459,8 @@
                         <tr>
                             <th>HARDWARE</th>
                             <th>IMEI CODE</th>
-                            <th>OPERATOR</th>
-                            <th>PHONE</th>
+                            <th>REGISTERED USER</th>
+                            <th>CONTACT PHONE</th>
                             <th>STATUS</th>
                             <th>OVERRIDE</th>
                         </tr>
@@ -476,9 +476,9 @@
                                 {% if d.status == 'NOT_FOR_SALE' %}
                                     <span class="badge-telemetry badge-locked">LOCKED</span>
                                 {% elif d.status == 'FOR_SALE' %}
-                                    <span class="badge-telemetry badge-sale">FOR_SALE</span>
+                                    <span class="badge-telemetry badge-sale">FOR SALE</span>
                                 {% elif d.status == 'LOST_OR_STOLEN' %}
-                                    <span class="badge-telemetry badge-stolen">STOLEN</span>
+                                    <span class="badge-telemetry badge-stolen">LOST / STOLEN</span>
                                 {% endif %}
                             </td>
                             <td>
@@ -487,13 +487,13 @@
                                     <select name="status" class="form-select form-select-sm input-dark py-1" style="min-width: 95px;">
                                         <option value="NOT_FOR_SALE" {% if d.status == 'NOT_FOR_SALE' %}selected{% endif %}>Lock</option>
                                         <option value="FOR_SALE" {% if d.status == 'FOR_SALE' %}selected{% endif %}>Sell</option>
-                                        <option value="LOST_OR_STOLEN" {% if d.status == 'LOST_OR_STOLEN' %}selected{% endif %}>Stolen</option>
+                                        <option value="LOST_OR_STOLEN" {% if d.status == 'LOST_OR_STOLEN' %}selected{% endif %}>Lost / Stolen</option>
                                     </select>
                                     <button type="submit" class="btn-action-white">Set</button>
                                 </form>
-                                <form method="POST" action="{{ url_for('delete_device', device_id=d.id) }}" class="mt-2" onsubmit="return confirm('Admin: delete the complaint for IMEI {{ d.imei }}? This cannot be undone.');">
+                                <form method="POST" action="{{ url_for('delete_device', device_id=d.id) }}" class="mt-2" onsubmit="return confirm('Admin: delete the phone record for IMEI {{ d.imei }}? This cannot be undone.');">
                                     <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
-                                    <button type="submit" class="btn btn-outline-danger btn-sm w-100">Delete complaint</button>
+                                    <button type="submit" class="btn btn-delete-device btn-sm w-100">Delete</button>
                                 </form>
                             </td>
                         </tr>
@@ -524,7 +524,7 @@
                         </div>
                         <div class="mb-3">
                             <label class="form-label small text-secondary fw-semibold">New Root Password</label>
-                            <input type="password" name="new_password" class="form-control input-dark" placeholder="Enter new secret key" required minlength="8" maxlength="128">
+                            <input type="password" name="new_password" class="form-control input-dark" placeholder="Enter new secret key" required minlength="12" maxlength="128">
                             <small class="text-secondary opacity-75 d-block mt-1">Hashes securely and persists to database</small>
                         </div>
                     </div>

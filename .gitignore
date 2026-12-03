@@ -1,6 +1,13 @@
 # Sensitive credentials & keys (DO NOT PUSH TO GITHUB)
 config.py
 .env
+.env.*
+!.env.example
+*.pem
+*.key
+client_secret*.json
+credentials*.json
+service-account*.json
 
 # Database file
 *.db

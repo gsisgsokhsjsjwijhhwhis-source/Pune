@@ -6,52 +6,56 @@
 
 <!-- 1. SEARCH SECTION -->
 <div class="frosted-card text-center py-5">
-    <h1 class="fw-bold text-white mb-2" style="font-size: clamp(2rem, 4.5vw, 2.75rem); letter-spacing: -1px;">Hardware Verification</h1>
+    <h1 class="fw-bold text-white mb-2" style="font-size: clamp(2rem, 4.5vw, 2.75rem); letter-spacing: -1px;">IMEI Report Lookup</h1>
     <p class="text-secondary mx-auto mb-4" style="max-width: 540px; font-size: 0.95rem;">
-        Query the global IMEI database to authenticate ownership flags and prevent illegal hardware transfers.
+        Search the SafeDevice community registry for phone reports. This is not an official CEIR lookup or proof of ownership.
     </p>
 
     <form method="GET" action="/" class="d-flex flex-column flex-sm-row justify-content-center gap-2 mx-auto" style="max-width: 520px;">
-        <input type="text" name="search_imei" class="form-control input-dark text-center text-sm-start" 
-               placeholder="Enter 15-Digit IMEI Code" value="{{ search_imei }}" required autofocus maxlength="15">
+        <input type="text" name="search_imei" class="form-control input-dark text-center text-sm-start"
+               placeholder="Enter 15-Digit IMEI Code" value="{{ search_imei }}" required autofocus maxlength="15"
+               inputmode="numeric" pattern="[0-9]{15}" autocomplete="off">
         <button type="submit" class="btn btn-white text-nowrap">Execute Scan</button>
     </form>
 
     <!-- SCAN RESULTS -->
     {% if search_imei %}
         <div class="mt-4 text-start mx-auto" style="max-width: 650px;">
-            {% if search_result %}
+            {% if search_error %}
+                <div class="frosted-card text-center text-warning py-4" role="alert">
+                    <i class="bi bi-exclamation-circle me-1"></i> Enter exactly 15 numeric digits to search the community registry.
+                </div>
+            {% elif search_result %}
                 {% if search_result.status == 'NOT_FOR_SALE' %}
                     <div class="frosted-card p-4 border-warning border-opacity-25" style="background: rgba(245, 158, 11, 0.04) !important;">
                         <h5 class="fw-bold text-warning mb-2"><i class="bi bi-shield-lock-fill me-2"></i> Flag: Locked // Not For Sale</h5>
-                        <p class="mb-2 text-white">Device <strong>{{ search_result.brand }} {{ search_result.model }}</strong> is active personal property and not authorized for transfer.</p>
+                        <p class="mb-2 text-white"><strong>{{ search_result.brand }} {{ search_result.model }}</strong> has been marked as not for sale by a registered SafeDevice user.</p>
                         <div class="small text-secondary mono-cell mt-3 pt-3 border-top border-secondary border-opacity-25">
-                            <div><strong>OPERATOR:</strong> {{ search_result.owner.full_name }}</div>
-                            <div><strong>CONTACT:</strong> {{ search_result.owner.phone }}</div>
+                            <div>Community registry status only. Ownership and device lock status are not independently verified.</div>
                         </div>
                     </div>
                 {% elif search_result.status == 'FOR_SALE' %}
                     <div class="frosted-card p-4 border-success border-opacity-25" style="background: rgba(0, 255, 102, 0.04) !important;">
-                        <h5 class="fw-bold text-success mb-2"><i class="bi bi-shield-check me-2"></i> Flag: Authorized For Sale</h5>
-                        <p class="mb-2 text-white">Transfer authorized by registered operator <strong>{{ search_result.owner.full_name }}</strong> for <strong>{{ search_result.brand }} {{ search_result.model }}</strong>.</p>
+                        <h5 class="fw-bold text-success mb-2"><i class="bi bi-tag-fill me-2"></i> Marked For Sale</h5>
+                        <p class="mb-2 text-white">A registered SafeDevice user has marked <strong>{{ search_result.brand }} {{ search_result.model }}</strong> as for sale.</p>
                         <div class="small text-secondary mono-cell mt-3 pt-3 border-top border-secondary border-opacity-25">
-                            <div><strong>VERIFICATION CHANNEL:</strong> {{ search_result.owner.phone }}</div>
+                            This community status does not verify ownership or the seller's legal right to sell the phone.
                         </div>
                     </div>
                 {% elif search_result.status == 'LOST_OR_STOLEN' %}
                     <div class="frosted-card p-4 border-danger border-opacity-25" style="background: rgba(255, 51, 75, 0.08) !important;">
-                        <h5 class="fw-bold text-danger mb-2"><i class="bi bi-exclamation-octagon-fill me-2"></i> Critical: Reported Stolen / Lost</h5>
-                        <p class="text-white fw-bold mb-2">Unauthorized hardware. Contact authorities or notify the owner immediately.</p>
+                        <h5 class="fw-bold text-danger mb-2"><i class="bi bi-exclamation-octagon-fill me-2"></i> Reported Lost / Stolen</h5>
+                        <p class="text-white fw-bold mb-2">This IMEI has been reported by a SafeDevice user as lost or stolen.</p>
                         <div class="small text-white mono-cell mt-3 pt-3 border-top border-danger border-opacity-25">
-                            <div><strong>OWNER:</strong> {{ search_result.owner.full_name }}</div>
-                            <div><strong>EMERGENCY CONTACT:</strong> <span class="text-warning fw-bold">{{ search_result.owner.phone }}</span></div>
-                            <div><strong>EMAIL:</strong> {{ search_result.owner.email }}</div>
+                            This is a community-submitted report and has not been independently verified. Do not treat it as an official police or CEIR record.
                         </div>
                     </div>
                 {% endif %}
             {% else %}
                 <div class="frosted-card text-center text-secondary py-4">
-                    <i class="bi bi-slash-circle me-1"></i> Record not found: IMEI <code class="text-info">{{ search_imei }}</code> is not enrolled in the registry.
+                    <i class="bi bi-slash-circle me-1"></i> No SafeDevice community report found for IMEI <code class="text-info">{{ search_imei }}</code>.
+                    This does not confirm that the phone is genuine, unblocked, or safe to purchase.
+                    Check the official <a href="https://www.ceir.gov.in/" target="_blank" rel="noopener noreferrer">CEIR portal</a> separately.
                 </div>
             {% endif %}
         </div>
@@ -76,7 +80,8 @@
                 </div>
                 <div class="mb-3">
                     <label class="form-label small text-secondary fw-semibold">15-Digit IMEI Code</label>
-                    <input type="text" name="imei" class="form-control input-dark" placeholder="Enter device IMEI" required maxlength="15">
+                    <input type="text" name="imei" class="form-control input-dark" placeholder="Enter device IMEI" required maxlength="15"
+                           inputmode="numeric" pattern="[0-9]{15}" autocomplete="off">
                 </div>
                 <div class="mb-4">
                     <label class="form-label small text-secondary fw-semibold">Initial Security Flag</label>
@@ -95,7 +100,7 @@
         <div class="frosted-card h-100">
             <div class="d-flex justify-content-between align-items-center mb-4">
                 <h5 class="fw-bold text-white mb-0"><i class="bi bi-phone text-info me-2"></i>Registered Hardware</h5>
-                <span class="badge border border-secondary text-secondary rounded-pill px-3">{{ devices|length }} Nodes</span>
+                <span class="badge border border-secondary text-secondary rounded-pill px-3">{{ devices|length }} Phones</span>
             </div>
             <div class="table-responsive">
                 <table class="table align-middle">
@@ -131,9 +136,9 @@
                                     </select>
                                     <button type="submit" class="btn btn-white btn-sm px-2">Set</button>
                                 </form>
-                                <form method="POST" action="{{ url_for('delete_device', device_id=dev.id) }}" class="mt-2" onsubmit="return confirm('Delete the complaint for IMEI {{ dev.imei }}? This cannot be undone.');">
+                                <form method="POST" action="{{ url_for('delete_device', device_id=dev.id) }}" class="mt-2" onsubmit="return confirm('Delete the phone record for IMEI {{ dev.imei }}? This cannot be undone.');">
                                     <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
-                                    <button type="submit" class="btn btn-outline-danger btn-sm w-100">Delete complaint</button>
+                                    <button type="submit" class="btn btn-delete-device btn-sm w-100">Delete</button>
                                 </form>
                             </td>
                         </tr>
@@ -152,7 +157,7 @@
 <div class="frosted-card text-center p-5 mb-5">
     <h3 class="fw-bold text-white mb-3">Authenticate Hardware Ownership</h3>
     <p class="text-secondary mb-4 mx-auto" style="max-width: 580px;">
-        Authorize your Google credential to enroll mobile devices, manage anti-theft flags, and prevent fraudulent resale across secondary markets.
+        Sign in to register phones and manage their community report status. Registration does not prove ownership or check the official CEIR database.
     </p>
     <a href="/login/google" class="btn btn-white px-5 py-3 rounded-pill fw-bold">
         <i class="bi bi-google me-2"></i> Sign In With Google
