@@ -348,19 +348,12 @@ def sanitize_text(value, max_len=100):
 
 
 def is_valid_imei(value):
-    """Return True only for a 15-digit IMEI with a valid Luhn check digit."""
-    if not isinstance(value, str) or not re.fullmatch(r"\d{15}", value):
-        return False
+    """Accept any exactly 15-digit numeric identifier for this prototype.
 
-    total = 0
-    for position, char in enumerate(reversed(value)):
-        digit = int(char)
-        if position % 2 == 1:
-            digit *= 2
-            if digit > 9:
-                digit -= 9
-        total += digit
-    return total % 10 == 0
+    This is format validation only. It does not establish that an IMEI is
+    genuine, allocated, unblocked, or safe to purchase.
+    """
+    return isinstance(value, str) and re.fullmatch(r"\d{15}", value) is not None
 
 
 def safe_return_url():
@@ -383,10 +376,13 @@ def home():
         return redirect(url_for('edit_profile'))
 
     raw_imei = request.args.get('search_imei', '').strip()
-    search_imei = re.sub(r'[^0-9]', '', raw_imei)[:15]
+    search_error = bool(raw_imei and not is_valid_imei(raw_imei))
+    search_imei = raw_imei[:32]
     search_result = None
 
-    if search_imei:
+    # Search only an exact 15-digit value. Do not silently strip letters or
+    # truncate longer input into a different IMEI.
+    if search_imei and not search_error:
         search_result = Device.query.filter_by(imei=search_imei).first()
 
     my_devices = Device.query.filter_by(user_id=current_user.id).all() if current_user else []
@@ -396,6 +392,7 @@ def home():
         current_user=current_user,
         search_result=search_result,
         search_imei=search_imei,
+        search_error=search_error,
         devices=my_devices
     )
 
@@ -473,40 +470,29 @@ def edit_profile():
 
     if request.method == 'POST':
         new_name = sanitize_text(request.form.get('full_name', ''), 100)
-        new_email = request.form.get('email', '').strip().lower()
+        submitted_email = request.form.get('email', '').strip().lower()
         new_phone = re.sub(r'[^0-9+]', '', request.form.get('phone', '').strip())
         phone_digits = re.sub(r'\D', '', new_phone)
 
+        # The account email is the identity verified by Google OAuth. Allowing
+        # arbitrary edits here could let a future Google login attach to the
+        # wrong account. Email changes require a separate re-verification flow.
+        if submitted_email and submitted_email != current_user.email.lower():
+            flash("Your Google-verified email cannot be changed from this profile.", "danger")
+            return render_template('profile.html', user=current_user), 400
+
         if not new_name:
             flash("Display name is required.", "danger")
-            return render_template('profile.html', user=current_user)
-
-        if not re.match(r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$', new_email):
-            flash("Invalid email format.", "danger")
-            return render_template('profile.html', user=current_user)
+            return render_template('profile.html', user=current_user), 400
 
         if len(phone_digits) < 10 or len(phone_digits) > 15 or new_phone.count('+') > 1 or ('+' in new_phone[1:]):
-            flash("Enter a valid emergency phone number with 10 to 15 digits.", "danger")
-            return render_template('profile.html', user=current_user)
-
-        existing = User.query.filter(
-            db.func.lower(User.email) == new_email,
-            User.id != current_user.id
-        ).first()
-        if existing:
-            flash("That email address is already registered to another account.", "danger")
-            return render_template('profile.html', user=current_user)
+            flash("Enter a valid phone number with 10 to 15 digits.", "danger")
+            return render_template('profile.html', user=current_user), 400
 
         current_user.full_name = new_name
-        current_user.email = new_email
         current_user.phone = new_phone
         current_user.is_profile_completed = True
-        try:
-            db.session.commit()
-        except IntegrityError:
-            db.session.rollback()
-            flash("That email address is already registered to another account.", "danger")
-            return render_template('profile.html', user=current_user)
+        db.session.commit()
 
         flash("Profile updated successfully.", "success")
         return redirect(url_for('home'))
@@ -566,14 +552,18 @@ def admin_panel():
     all_users = User.query.all()
     all_devices = Device.query.all()
     stolen_count = Device.query.filter_by(status='LOST_OR_STOLEN').count()
-    sale_count = Device.query.filter_by(status='FOR_SALE').count()
+    locked_count = Device.query.filter_by(status='NOT_FOR_SALE').count()
+    non_stolen_count = Device.query.filter(
+        Device.status.in_(['NOT_FOR_SALE', 'FOR_SALE'])
+    ).count()
 
     return render_template(
         'admin.html',
         users=all_users,
         devices=all_devices,
         stolen_count=stolen_count,
-        sale_count=sale_count,
+        non_stolen_count=non_stolen_count,
+        locked_count=locked_count,
         admin_username=admin_data.username
     )
 
@@ -585,8 +575,8 @@ def update_admin_credentials():
     new_username = sanitize_text(request.form.get('new_username', '').strip().lower())
     new_password = request.form.get('new_password', '')
 
-    if not new_username or len(new_password) < 8:
-        flash("Password must be at least 8 characters in length.", "danger")
+    if not new_username or len(new_password) < 12:
+        flash("Password must be at least 12 characters in length.", "danger")
         return redirect(url_for('admin_panel'))
 
     admin_data = AdminSetting.query.first()
@@ -624,7 +614,7 @@ def register_device():
     status = request.form.get('status')
 
     if not is_valid_imei(imei):
-        flash("Invalid IMEI. Enter a valid 15-digit IMEI, including its check digit.", "danger")
+        flash("Invalid IMEI. Enter exactly 15 numeric digits.", "danger")
         return redirect(url_for('home'))
 
     if not brand or not model:
@@ -660,8 +650,7 @@ def update_status(device_id):
 
     is_admin = session.get('admin_authenticated')
     if not is_admin and (not current_user or device.user_id != current_user.id):
-        flash("Security alert: Unauthorized modification attempt logged.", "danger")
-        return redirect(url_for('home'))
+        abort(403)
 
     new_status = request.form.get('status')
     if new_status not in ['NOT_FOR_SALE', 'FOR_SALE', 'LOST_OR_STOLEN']:
@@ -688,7 +677,7 @@ def delete_device(device_id):
     deleted_imei = device.imei
     db.session.delete(device)
     db.session.commit()
-    flash(f"Registered complaint for IMEI {deleted_imei} was deleted.", "success")
+    flash(f"Phone record for IMEI {deleted_imei} was deleted.", "success")
     return redirect(url_for('admin_panel') if is_admin else url_for('home'))
 
 
