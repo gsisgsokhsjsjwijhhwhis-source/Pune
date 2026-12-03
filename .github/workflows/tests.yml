@@ -40,12 +40,14 @@ jobs:
           inputs: requirements.txt
 
   secret-scan:
-    name: Scan current source files for secrets
+    name: Scan source files and Git history for secrets
     runs-on: ubuntu-latest
     steps:
-      - name: Check out repository
+      - name: Check out complete Git history
         uses: actions/checkout@v7.0.1
-      - name: Scan checked-out files (not historical Git commits)
+        with:
+          fetch-depth: 0
+      - name: Scan files and commit history
         uses: docker://ghcr.io/gitleaks/gitleaks:v8.30.1
         with:
-          args: dir --redact --exit-code 1 .
+          args: git --redact --exit-code 1 .
