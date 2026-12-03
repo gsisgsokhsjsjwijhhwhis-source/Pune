@@ -84,6 +84,7 @@ class DeviceRegistryTests(unittest.TestCase):
         self.assertFalse(is_valid_imei("12345678901234"))
         self.assertFalse(is_valid_imei("123456789012345x"))
         self.assertFalse(is_valid_imei("12345 6789012345"))
+        self.assertFalse(is_valid_imei("１２３４５６７８９０１２３４５"))
 
     def test_health_endpoint_checks_database(self):
         response = self.client.get("/healthz")
